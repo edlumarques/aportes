@@ -225,7 +225,7 @@ async function carregar(){
   S.perfil = perfil; S.est = est; S.ativos = ativos; S._ativosEd = null;
   const [lancs, aportes] = await Promise.all([buscarTodos('lancamentos','data'), buscarTodos('aportes','data')]);
   S.lancs = lancs; S.aportes = aportes;
-  const cots = await Promise.all(ativos.map(a => q(sb.from('cotacoes').select('*').eq('ativo_id', a.id).order('data',{ascending:false}).limit(1))));
+  const cots = await Promise.all(ativos.map(a => q(sb.from('cotacoes').select('*').eq('ativo_id', a.id).order('id',{ascending:false}).limit(1))));
   S.cot = {}; ativos.forEach((a,i) => { if (cots[i][0]) S.cot[a.id] = cots[i][0]; });
   if (S.perfil?.is_admin) S.convites = await q(sb.from('convites').select('*').order('criado_em',{ascending:false}));
 }
