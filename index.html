@@ -277,7 +277,7 @@ function vPainel(){
       <td class="n">${brl(p.pm)}</td>
       <td class="n"><input class="cell" data-cot="${p.id}" inputmode="decimal" value="${p.preco!=null? nf(p.preco, 2, p.tipo==='cripto'?2:6):''}" placeholder="preço">
         ${tes?`<div class="small" style="margin-top:3px">venda <input class="cell w" data-venda="${p.id}" inputmode="decimal" value="${p.cotacao?.preco_venda!=null?nf(p.cotacao.preco_venda,2):''}"></div>`:''}
-        <div class="small">${p.cotacao ? dataBR(p.cotacao.data)+' · '+p.cotacao.origem : 'sem cotação'}</div></td>
+        <div class="small">${p.cotacao ? dataBR(p.cotacao.data)+' · '+p.cotacao.origem : 'sem cotação'}</div>${tes && S.titTes?.[p.id] ? `<div class="small">vence ${dataBR(S.titTes[p.id].vencimento)}</div>` : ''}</td>
       <td class="n">${brl(p.custo)}</td>
       <td class="n">${brl(p.valor)}</td>
       <td class="n ${sinal(p.resultado)}">${brl(p.resultado)}<div class="small ${sinal(p.resultado)}">${pct(p.resultadoPct,2)}</div></td>
@@ -383,8 +383,11 @@ async function atualizarCotacoes(silencioso){
     if (ok.length) await q(sb.from('cotacoes').insert(ok.map(r => ({ user_id:S.user.id, ativo_id:r.id, preco:r.preco,
       preco_venda: r.preco_venda ?? (S.cot[r.id]?.preco_venda ?? null), data:r.data || new Date().toISOString(), origem:'api' }))));
     const nome = (id) => S.ativos.find(a => a.id === id)?.ticker || id;
+    S.titTes = S.titTes || {};
+    ok.filter(r => r.vencimento).forEach(r => { S.titTes[r.id] = { titulo: r.titulo, vencimento: r.vencimento }; });
+    const tes = ok.filter(r => r.vencimento).map(r => `${nome(r.id)} → ${r.titulo} (vence ${dataBR(r.vencimento)}) ${brl(r.preco)}`).join('; ');
     if (falhas.length) toast(`${ok.length} cotação(ões) atualizadas. Sem cotação: ` + falhas.map(f => nome(f.id) + ' (' + f.erro + ')').join('; '), true);
-    else if (!silencioso) toast(`${ok.length} cotações atualizadas.`);
+    else if (!silencioso) toast(`${ok.length} cotações atualizadas.` + (tes ? ' Tesouro: ' + tes : ''));
     if (ok.length) await recarregar(); else if (btn) { btn.disabled = false; btn.textContent = 'Atualizar cotações'; }
   } catch(e){
     if (btn) { btn.disabled = false; btn.textContent = 'Atualizar cotações'; }
