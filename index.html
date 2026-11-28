@@ -103,6 +103,7 @@ input[type=checkbox]{width:auto}
 :root[data-theme="dark"] .ind .bx.up{background:#12301d;border-color:#1f5131;color:#86efac}
 :root[data-theme="dark"] .ind .bx.dn{background:#3a1715;border-color:#5e2420;color:#fca5a5}
 @media (max-width:640px){ .ind{grid-template-columns:repeat(2,minmax(0,1fr))} .ind .n2{font-size:16px} }
+.cchart svg rect.seg{shape-rendering:crispEdges}
 #tbA select{min-width:108px;padding:6px 8px}
 #tbA input[data-k=nome]{min-width:150px}
 .hwrap{display:flex;align-items:flex-start}
@@ -222,7 +223,7 @@ async function carregar(){
     q(sb.from('estrategia').select('*').eq('user_id', uid).maybeSingle()),
     q(sb.from('ativos').select('*').order('ordem').order('id')),
   ]);
-  S.perfil = perfil; S.est = est; S.ativos = ativos; S._ativosEd = null;
+  S.perfil = perfil; S.est = est; S.ativos = ativos; S._ativosEd = null; S.cotHist = null;
   const [lancs, aportes] = await Promise.all([buscarTodos('lancamentos','data'), buscarTodos('aportes','data')]);
   S.lancs = lancs; S.aportes = aportes;
   const cots = await Promise.all(ativos.map(a => q(sb.from('cotacoes').select('*').eq('ativo_id', a.id).order('id',{ascending:false}).limit(1))));
@@ -578,6 +579,7 @@ function vHist(){
   $$('[data-agr]').forEach(b => b.onclick = () => { S.histAgr = b.dataset.agr; vHist(); });
   $$('[data-per]').forEach(b => b.onclick = () => { S.histPer = b.dataset.per; vHist(); });
   if (barras.length) desenharHist(barras, usados);
+  vComposicao();
 }
 function desenharHist(barras, usados){
   const box = $('#hc'), tip = $('#tip');
@@ -627,6 +629,120 @@ function desenharHist(barras, usados){
     g.onmouseleave = () => { box.classList.remove('hov'); grupos.forEach(x => x.classList.remove('on')); tip.style.display = 'none'; };
   });
   box.scrollLeft = box.scrollWidth; // mostra os aportes mais recentes primeiro
+}
+
+// ---------- composição do patrimônio (barras 100%) ----------
+function fimPeriodo(iso, gran){
+  const d = new Date(iso + 'T00:00:00Z');
+  if (gran === 'semana') { const dow = d.getUTCDay(); d.setUTCDate(d.getUTCDate() + ((7 - dow) % 7)); } // até domingo
+  else if (gran === 'mes') { d.setUTCMonth(d.getUTCMonth() + 1, 0); }
+  else { d.setUTCMonth(11, 31); }
+  return d.toISOString().slice(0,10);
+}
+function proximoPeriodo(fimISO){ const d = new Date(fimISO + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0,10); }
+/* Para cada fim de período: valor de cada ativo = quantidade acumulada × último preço conhecido até a data
+   (cotações salvas ou preço pago nas compras). Base "aplicado" usa o custo acumulado. */
+function serieComposicao(gran, base){
+  const hoje = hojeISO();
+  const lancs = S.lancs.slice().sort((a,b) => a.data < b.data ? -1 : a.data > b.data ? 1 : a.id - b.id);
+  if (!lancs.length) return [];
+  const obs = {}; // ativo_id → [{d, p}] ordenado
+  const push = (id, d, p) => { if (p > 0) (obs[id] = obs[id] || []).push({ d, p:Number(p) }); };
+  lancs.forEach(l => push(l.ativo_id, l.data, l.preco));
+  (S.cotHist || []).forEach(c => push(c.ativo_id, String(c.data).slice(0,10), c.preco));
+  Object.values(obs).forEach(a => a.sort((x,y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0));
+  const ptr = {}, preco = {}, qtd = {}, custo = {};
+  let iL = 0; const out = [];
+  let fim = fimPeriodo(lancs[0].data, gran);
+  const ultimo = fimPeriodo(hoje, gran);
+  while (fim <= ultimo) {
+    const corte = fim > hoje ? hoje : fim;
+    while (iL < lancs.length && lancs[iL].data <= corte) { const l = lancs[iL++]; qtd[l.ativo_id] = (qtd[l.ativo_id]||0) + Number(l.quantidade); custo[l.ativo_id] = (custo[l.ativo_id]||0) + Number(l.quantidade)*Number(l.preco) + Number(l.taxas||0); }
+    const val = {};
+    for (const id of Object.keys(qtd)) {
+      const a = obs[id] || []; let k = ptr[id] || 0;
+      while (k < a.length && a[k].d <= corte) { preco[id] = a[k].p; k++; }
+      ptr[id] = k;
+      const v = base === 'aplicado' ? custo[id] : qtd[id] * (preco[id] || 0);
+      if (v > 0.005) val[id] = v;
+    }
+    const total = Object.values(val).reduce((t,v) => t+v, 0);
+    if (total > 0) out.push({ fim, corte, val, total });
+    fim = fimPeriodo(proximoPeriodo(fim), gran);
+  }
+  return out;
+}
+async function vComposicao(){
+  S.compGran = S.compGran || 'mes'; S.compBase = S.compBase || 'patrimonio';
+  const ancora = $('#main .card'); if (!ancora || $('#compCard')) return;
+  const b = (grp, v, l) => `<button data-${grp}="${v}" aria-pressed="${(grp==='cg'?S.compGran:S.compBase)===v}">${l}</button>`;
+  ancora.insertAdjacentHTML('afterend', `<div class="card" id="compCard">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Composição do patrimônio (%)</h2>
+      <div class="row"><span class="seg-ctl">${b('cg','semana','Semana')}${b('cg','mes','Mês')}${b('cg','ano','Ano')}</span>
+      <span class="seg-ctl">${b('cb','patrimonio','Valor de mercado')}${b('cb','aplicado','Valor aplicado')}</span></div></div>
+    <p class="small" style="margin:0 0 10px">Cada coluna é o patrimônio no fim do período = 100%. ${S.compBase==='aplicado' ? 'Base: quanto foi aplicado em cada ativo até a data.' : 'Valor de cada ativo pelo último preço conhecido até a data (cotações salvas ou preço das compras).'}</p>
+    <div class="legend" id="cleg"></div>
+    <div class="hwrap"><div id="cax"></div><div class="hchart cchart" id="cc"><p class="muted">Carregando…</p><div class="tip" id="ctip"></div></div></div></div>`);
+  $$('[data-cg]').forEach(x => x.onclick = () => { S.compGran = x.dataset.cg; $('#compCard').remove(); vComposicao(); });
+  $$('[data-cb]').forEach(x => x.onclick = () => { S.compBase = x.dataset.cb; $('#compCard').remove(); vComposicao(); });
+  if (S.compBase === 'patrimonio' && !S.cotHist) {
+    try { S.cotHist = await buscarTodos('cotacoes', 'data'); } catch(e) { S.cotHist = []; }
+    if (!$('#compCard')) return; // usuário saiu da aba
+  }
+  const serie = serieComposicao(S.compGran, S.compBase);
+  const box = $('#cc');
+  if (!serie.length) { box.innerHTML = '<p class="muted">Ainda não há dados para montar o gráfico.</p>'; return; }
+  const ids = new Set(); serie.forEach(p => Object.keys(p.val).forEach(id => ids.add(Number(id))));
+  const usados = S.ativos.filter(a => ids.has(a.id));
+  $('#cleg').innerHTML = usados.map(a => `<span><i style="background:${corAtivo(a)}"></i>${esc(a.ticker)}</span>`).join('');
+  box.querySelector('p')?.remove();
+  desenharComposicao(serie, usados);
+}
+function desenharComposicao(serie, usados){
+  const box = $('#cc'), tip = $('#ctip');
+  const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  const gran = S.compGran;
+  const rotulo = (p) => gran === 'ano' ? p.fim.slice(0,4) : gran === 'mes' ? MES[Number(p.fim.slice(5,7))-1] + '/' + p.fim.slice(2,4) : dataBR(p.fim).slice(0,5) + '/' + p.fim.slice(2,4);
+  const eixoW = 44, padL = 0, padR = 0, padT = 8, padB = 26, H = 300;
+  const larguraBox = box.clientWidth ? box.clientWidth : 600;
+  const slotMin = gran === 'semana' ? 7 : 14;
+  const W = Math.max(larguraBox, serie.length * slotMin);
+  const slot = (W - padL - padR) / serie.length;
+  const y = (f) => padT + (H - padT - padB) * (1 - f);
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Composição do patrimônio em percentual">`;
+  let eixo = `<svg width="${eixoW}" height="${H}" class="hchart" style="overflow:visible">`;
+  [0, .25, .5, .75, 1].forEach(f => { eixo += `<text class="ax" x="${eixoW-6}" y="${y(f)+4}" text-anchor="end">${f*100}%</text>`; });
+  $('#cax').innerHTML = eixo + '</svg>';
+  let ultimoX = -999, ultimoRot = null;
+  serie.forEach((p, i) => {
+    const x0 = padL + i*slot; let acc = 0;
+    svg += `<g data-i="${i}">`;
+    for (const a of usados) { const v = p.val[a.id]; if (!v) continue; const f = v / p.total;
+      svg += `<rect class="seg" x="${x0.toFixed(2)}" y="${y(acc+f).toFixed(2)}" width="${(slot+0.4).toFixed(2)}" height="${(y(acc)-y(acc+f)).toFixed(2)}" fill="${corAtivo(a)}"/>`; acc += f; }
+    svg += `</g>`;
+    const r = rotulo(p), cx = x0 + slot/2;
+    const mostra = gran === 'semana' ? (r.slice(3) !== (ultimoRot||'').slice(3)) : true;
+    if (mostra && cx - ultimoX > 48) { svg += `<text class="ax" x="${cx < 26 ? 2 : cx}" y="${H-8}" text-anchor="${cx < 26 ? 'start' : 'middle'}">${gran==='semana' ? MES[Number(p.fim.slice(5,7))-1]+'/'+p.fim.slice(2,4) : r}</text>`; ultimoX = cx; }
+    ultimoRot = r;
+  });
+  [0.25, .5, .75].forEach(f => { svg += `<line x1="0" x2="${W}" y1="${y(f)}" y2="${y(f)}" stroke="var(--card)" stroke-opacity=".55" stroke-dasharray="2 3"/>`; });
+  svg += '</svg>';
+  box.insertAdjacentHTML('afterbegin', svg);
+  const grupos = $$('g[data-i]', box);
+  grupos.forEach(g => {
+    g.onmouseenter = g.ontouchstart = () => { const p = serie[Number(g.dataset.i)];
+      box.classList.add('hov'); grupos.forEach(x => x.classList.toggle('on', x === g));
+      const titulo = gran === 'ano' ? p.fim.slice(0,4) : gran === 'mes' ? MES[Number(p.fim.slice(5,7))-1] + '/' + p.fim.slice(0,4) : 'Semana até ' + dataBR(p.corte);
+      tip.innerHTML = `<div style="font-weight:650;margin-bottom:4px">${titulo}</div>`
+        + usados.filter(a => p.val[a.id]).slice().reverse().map(a => `<div class="r"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:${corAtivo(a)}"></i>${esc(a.ticker)}</span><span>${pct(p.val[a.id]/p.total)} · ${brl(p.val[a.id])}</span></div>`).join('')
+        + `<div class="r" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px;font-weight:650"><span>Total</span><span>${brl(p.total)}</span></div>`;
+      tip.style.display = 'block';
+      const r = g.getBBox();
+      let left = r.x + r.width + 10; if (left + tip.offsetWidth > box.scrollLeft + box.clientWidth) left = r.x - tip.offsetWidth - 10;
+      tip.style.left = Math.max(box.scrollLeft, left) + 'px'; tip.style.top = '10px'; };
+    g.onmouseleave = () => { box.classList.remove('hov'); grupos.forEach(x => x.classList.remove('on')); tip.style.display = 'none'; };
+  });
+  box.scrollLeft = box.scrollWidth;
 }
 
 // ---------- lançamentos ----------
