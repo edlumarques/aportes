@@ -95,6 +95,8 @@ input[type=checkbox]{width:auto}
 .ind .bx{border-radius:var(--radius);padding:10px 12px;border:1px solid var(--line);background:var(--card);min-width:0}
 .ind .bx.up{background:#e3f4e8;border-color:#bfe3c9;color:#14532d}
 .ind .bx.dn{background:#fbe6e4;border-color:#f1c4bf;color:#7f1d1d}
+.ind .bx.ath{background:var(--card)}
+#indAth{margin-top:-6px}
 .ind .n1{font-size:12.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;opacity:.85}
 .ind .n2{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ind .n3{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
@@ -290,6 +292,7 @@ function vPainel(){
   $('#main').innerHTML = `
     <h1>Painel</h1><p class="sub">Posição atual, metas e cotações. Edite os preços e salve para atualizar.</p>
     <div class="ind" id="ind">${htmlIndices()}</div>
+    <div class="ind" id="indAth">${htmlAth()}</div>
     ${semPreco.length?`<div class="note">Sem cotação: ${semPreco.map(p=>esc(p.ticker)).join(', ')}. Informe o preço abaixo para calcular o valor atual.</div>`:''}
     ${!S.ativos.length ? `<div class="ok">Sua conta ainda não tem ativos. Comece pela aba <b>Estratégia</b>: cadastre os ativos da carteira e, se quiser, as aplicações fixas.</div>` : ''}
     <div class="kpis">
@@ -339,6 +342,21 @@ function htmlIndices(){
     return `<div class="bx ${cls}" title="${esc(nome)} · atualizado ${new Date(d.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}"><div class="n1">${nome}</div><div class="n2">${valor}</div><div class="n3">${varTxt}</div><div class="n4">${d.periodo==='24h'?'24 horas':'no dia'}</div></div>`;
   }).join('');
 }
+// Segunda fileira: distância até a máxima histórica (ATH)
+function htmlAth(){
+  const dados = S.ind?.dados || [];
+  const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  return INDICES_BASE.map(([id, nome]) => {
+    const d = dados.find(x => x.id === id);
+    if (!d) return `<div class="bx"><div class="n1">${nome} · ATH</div><div class="n2 muted">…</div><div class="n3 muted">carregando</div></div>`;
+    if (d.erro || !(d.ath > 0)) return `<div class="bx" title="${esc(d.erro_ath||d.erro||'')}"><div class="n1">${nome} · ATH</div><div class="n2 muted">—</div><div class="n3 muted">indisponível</div></div>`;
+    const dist = d.dist_ath, naMax = dist > -0.0005;
+    const valor = d.moeda === 'BRL' ? brl(d.ath).replace(/,\d{2}$/, '') : nf(d.ath, d.ath >= 10000 ? 0 : 2);
+    const quando = d.ath_data ? MES[Number(d.ath_data.slice(5,7))-1] + '/' + d.ath_data.slice(0,4) : '';
+    const txt = naMax ? '★ na máxima' : '▼ ' + (dist*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '%';
+    return `<div class="bx ${naMax ? 'up' : 'ath'}" title="Máxima histórica de ${esc(nome)}: ${valor}${quando?' em '+quando:''}. Distância = valor atual ÷ máxima − 1."><div class="n1">${nome} · ATH</div><div class="n2">${valor}</div><div class="n3 ${naMax?'':'neg'}">${txt}</div><div class="n4">${naMax ? 'recorde atual' : 'da máxima · ' + quando}</div></div>`;
+  }).join('');
+}
 async function carregarIndices(){
   if (S.ind && Date.now() - S.ind.t < 5*60*1000) return;   // reaproveita por 5 minutos
   if (S.ind?.carregando) return;
@@ -351,6 +369,7 @@ async function carregarIndices(){
     S.ind = { t: Date.now() - 4*60*1000, dados: INDICES_BASE.map(([id]) => ({ id, erro: erroMsg(e) })) };
   }
   if ($('#ind')) $('#ind').innerHTML = htmlIndices();
+  if ($('#indAth')) $('#indAth').innerHTML = htmlAth();
 }
 async function salvarCotacoes(){
   const novas = [];
