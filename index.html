@@ -96,6 +96,11 @@ input[type=checkbox]{width:auto}
 .ind .bx.up{background:#e3f4e8;border-color:#bfe3c9;color:#14532d}
 .ind .bx.dn{background:#fbe6e4;border-color:#f1c4bf;color:#7f1d1d}
 .ind .bx.ath{background:var(--card)}
+.ind .ytd{display:flex;justify-content:space-between;gap:8px;margin-top:7px;padding-top:6px;border-top:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+.ind .bx.up .ytd{border-top-color:rgba(20,83,45,.2)}
+.ind .ytd span{opacity:.75;font-weight:600}
+.ind .ytd span,.ind .ytd b{white-space:nowrap}
+@media (max-width:640px){ .ind .ytd{font-size:12px;gap:4px} .ind .n1{font-size:11.5px} }
 #indAth{margin-top:-6px}
 .ind .n1{font-size:12.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;opacity:.85}
 .ind .n2{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -106,6 +111,18 @@ input[type=checkbox]{width:auto}
 :root[data-theme="dark"] .ind .bx.dn{background:#3a1715;border-color:#5e2420;color:#fca5a5}
 @media (max-width:640px){ .ind{grid-template-columns:repeat(2,minmax(0,1fr))} .ind .n2{font-size:16px} }
 .cchart svg rect.seg{shape-rendering:crispEdges}
+.heat{position:relative;width:100%;height:380px;border-radius:10px;overflow:hidden;background:var(--line)}
+.heat .cel{position:absolute;box-sizing:border-box;border:2px solid var(--card);padding:8px 10px;overflow:hidden;color:#fff;cursor:default;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.2}
+.heat .cel .t{font-weight:750;letter-spacing:.01em}
+.heat .cel .p{font-variant-numeric:tabular-nums;font-weight:650}
+.heat .cel .s{font-variant-numeric:tabular-nums;opacity:.85;font-size:12px}
+.heat .cel:hover{outline:2px solid var(--ink);outline-offset:-2px;z-index:2}
+.heatleg{display:flex;align-items:center;justify-content:flex-start;gap:8px;font-size:12px;color:var(--muted);margin-top:10px;font-variant-numeric:tabular-nums}
+.heatleg{flex-wrap:wrap}
+.heatleg > *{flex:none !important;white-space:nowrap}
+.heatleg .grad{width:200px;height:10px;border-radius:99px}
+@media (max-width:640px){ .heatleg .grad{width:140px} }
+@media (max-width:640px){ .heat{height:420px} }
 #tbA select{min-width:108px;padding:6px 8px}
 #tbA input[data-k=nome]{min-width:150px}
 .hwrap{display:flex;align-items:flex-start}
@@ -346,15 +363,29 @@ function htmlIndices(){
 function htmlAth(){
   const dados = S.ind?.dados || [];
   const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  const pctTxt = (v) => (v >= 0 ? '+' : '') + (v*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '%';
   return INDICES_BASE.map(([id, nome]) => {
     const d = dados.find(x => x.id === id);
-    if (!d) return `<div class="bx"><div class="n1">${nome} · ATH</div><div class="n2 muted">…</div><div class="n3 muted">carregando</div></div>`;
-    if (d.erro || !(d.ath > 0)) return `<div class="bx" title="${esc(d.erro_ath||d.erro||'')}"><div class="n1">${nome} · ATH</div><div class="n2 muted">—</div><div class="n3 muted">indisponível</div></div>`;
-    const dist = d.dist_ath, naMax = dist > -0.0005;
-    const valor = d.moeda === 'BRL' ? brl(d.ath).replace(/,\d{2}$/, '') : nf(d.ath, d.ath >= 10000 ? 0 : 2);
-    const quando = d.ath_data ? MES[Number(d.ath_data.slice(5,7))-1] + '/' + d.ath_data.slice(0,4) : '';
-    const txt = naMax ? '★ na máxima' : '▼ ' + (dist*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '%';
-    return `<div class="bx ${naMax ? 'up' : 'ath'}" title="Máxima histórica de ${esc(nome)}: ${valor}${quando?' em '+quando:''}. Distância = valor atual ÷ máxima − 1."><div class="n1">${nome} · ATH</div><div class="n2">${valor}</div><div class="n3 ${naMax?'':'neg'}">${txt}</div><div class="n4">${naMax ? 'recorde atual' : 'da máxima · ' + quando}</div></div>`;
+    const titulo = `<div class="n1">${nome} · ATH e YTD</div>`;
+    if (!d) return `<div class="bx">${titulo}<div class="n2 muted">…</div><div class="n3 muted">carregando</div></div>`;
+    if (d.erro || (!(d.ath > 0) && d.ytd == null)) return `<div class="bx" title="${esc(d.erro||d.erro_ath||'')}">${titulo}<div class="n2 muted">—</div><div class="n3 muted">indisponível</div></div>`;
+    let corpo = '', naMax = false, dica = '';
+    if (d.ath > 0) {
+      const dist = d.dist_ath; naMax = dist > -0.0005;
+      const valor = d.moeda === 'BRL' ? brl(d.ath).replace(/,\d{2}$/, '') : nf(d.ath, d.ath >= 10000 ? 0 : 2);
+      const quando = d.ath_data ? MES[Number(d.ath_data.slice(5,7))-1] + '/' + d.ath_data.slice(0,4) : '';
+      corpo += `<div class="n2">${valor}</div><div class="n3 ${naMax?'':'neg'}">${naMax ? '★ na máxima' : '▼ ' + pctTxt(dist).replace('+','')}</div><div class="n4">${naMax ? 'recorde atual' : 'da máxima · ' + quando}</div>`;
+      dica += `Máxima histórica: ${valor}${quando ? ' em ' + quando : ''}. `;
+    } else {
+      corpo += `<div class="n2 muted">—</div><div class="n3 muted">ATH indisponível</div>`;
+    }
+    if (d.ytd != null) {
+      corpo += `<div class="ytd"><span>YTD ${new Date().getFullYear()}</span><b class="${d.ytd >= 0 ? 'pos' : 'neg'}">${d.ytd >= 0 ? '▲ ' : '▼ '}${pctTxt(d.ytd)}</b></div>`;
+      dica += `YTD = valor atual ÷ fechamento do ano anterior (${d.moeda === 'BRL' ? brl(d.ytd_base) : nf(d.ytd_base, 2)}) − 1.`;
+    } else {
+      corpo += `<div class="ytd"><span>YTD</span><b class="muted">indisponível</b></div>`;
+    }
+    return `<div class="bx ${naMax ? 'up' : 'ath'}" title="${esc(dica)}">${titulo}${corpo}</div>`;
   }).join('');
 }
 async function carregarIndices(){
@@ -598,6 +629,7 @@ function vHist(){
   $$('[data-agr]').forEach(b => b.onclick = () => { S.histAgr = b.dataset.agr; vHist(); });
   $$('[data-per]').forEach(b => b.onclick = () => { S.histPer = b.dataset.per; vHist(); });
   if (barras.length) desenharHist(barras, usados);
+  vMapaCalor();
   vComposicao();
 }
 function desenharHist(barras, usados){
@@ -691,6 +723,61 @@ function serieComposicao(gran, base){
   }
   return out;
 }
+// ---------- mapa de calor (treemap): área = valor atual, cor = rentabilidade ----------
+// Algoritmo "squarified": encaixa os retângulos mantendo-os o mais próximos possível de quadrados.
+function treemap(itens, x, y, w, h){
+  const out = [], total = itens.reduce((t,i) => t + i.v, 0);
+  if (!total) return out;
+  const escala = (w * h) / total;
+  let resto = itens.map(i => ({ ...i, a: i.v * escala }));
+  const pior = (linha, lado) => { const s = linha.reduce((t,r) => t + r.a, 0); const mx = Math.max(...linha.map(r => r.a)), mn = Math.min(...linha.map(r => r.a));
+    return Math.max(lado*lado*mx/(s*s), (s*s)/(lado*lado*mn)); };
+  while (resto.length) {
+    const lado = Math.min(w, h); let linha = [resto[0]], k = 1;
+    while (k < resto.length && pior(linha.concat(resto[k]), lado) <= pior(linha, lado)) { linha.push(resto[k]); k++; }
+    const soma = linha.reduce((t,r) => t + r.a, 0);
+    if (w >= h) { const lw = soma / h; let yy = y; linha.forEach(r => { const rh = r.a / lw; out.push({ ...r, x, y:yy, w:lw, h:rh }); yy += rh; }); x += lw; w -= lw; }
+    else { const lh = soma / w; let xx = x; linha.forEach(r => { const rw = r.a / lh; out.push({ ...r, x:xx, y, w:rw, h:lh }); xx += rw; }); y += lh; h -= lh; }
+    resto = resto.slice(k);
+  }
+  return out;
+}
+// Vermelho (perda) → cinza (zero) → verde (ganho), com intensidade até o limite da escala
+function corCalor(r, lim){
+  const f = Math.max(-1, Math.min(1, (r || 0) / lim));
+  const neutro = [96, 104, 112], verde = [22, 140, 72], verm = [200, 46, 46];
+  const alvo = f >= 0 ? verde : verm, a = Math.pow(Math.abs(f), 0.6);
+  const c = neutro.map((n, i) => Math.round(n + (alvo[i] - n) * a));
+  return `rgb(${c.join(',')})`;
+}
+function vMapaCalor(){
+  const ancora = $('#main .card'); if (!ancora || $('#heatCard')) return;
+  const pos = Calc.posicao(S.ativos, S.lancs, S.cot).filter(p => p.qtd > 0 && p.valor > 0);
+  const total = pos.reduce((t,p) => t + p.valor, 0);
+  ancora.insertAdjacentHTML('afterend', `<div class="card" id="heatCard">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Mapa de calor da carteira</h2><span class="small">${brl(total)} hoje</span></div>
+    <p class="small" style="margin:0 0 10px">Área de cada ativo proporcional ao valor atual · cor pela rentabilidade desde a compra (valor atual ÷ aplicado − 1).</p>
+    ${pos.length ? '<div class="heat" id="heat"></div><div class="heatleg" id="heatleg"></div>' : '<p class="muted">Informe as cotações no Painel para montar o mapa.</p>'}</div>`);
+  if (!pos.length) return;
+  const box = $('#heat');
+  const desenhar = () => {
+    const W = box.clientWidth, H = box.clientHeight;
+    const itens = pos.map(p => ({ p, v: p.valor })).sort((a,b) => b.v - a.v);
+    const lim = 0.20; // escala fixa: ±20% já é cor cheia, para variações pequenas também aparecerem
+    box.innerHTML = treemap(itens, 0, 0, W, H).map(c => { const p = c.p, r = p.resultadoPct, part = p.valor / total;
+      const menor = Math.min(c.w, c.h), fs = Math.max(10, Math.min(26, menor / 4.2, (c.w - 16) / (Math.max(4, p.ticker.length) * 0.68)));
+      const cabe2 = c.h > fs * 3.2 && c.w > 70, cabe3 = c.h > fs * 4.8 && c.w > 90;
+      return `<div class="cel" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px;background:${corCalor(r, lim)}"
+        title="${esc(p.ticker)} · ${brl(p.valor)} (${pct(part)} do patrimônio) · aplicado ${brl(p.custo)} · resultado ${brl(p.resultado)} (${r==null?'—':(r>=0?'+':'')+pct(r,2)})">
+        <div class="t" style="font-size:${fs}px">${esc(p.ticker)}</div>
+        ${cabe2 ? `<div class="p" style="font-size:${Math.max(11, fs*0.62)}px">${r==null?'—':(r>=0?'+':'')+pct(r,2)}</div>` : ''}
+        ${cabe3 ? `<div class="s">${pct(part)} · ${brl(p.valor).replace(/,\d{2}$/,'')}</div>` : ''}</div>`; }).join('');
+    $('#heatleg').innerHTML = `<span>≤ −${pct(lim,0)}</span><span class="grad" style="background:linear-gradient(90deg, ${corCalor(-lim,lim)}, ${corCalor(0,lim)}, ${corCalor(lim,lim)})"></span><span>≥ +${pct(lim,0)}</span><span style="margin-left:6px">rentabilidade desde a compra</span>`;
+  };
+  desenhar();
+  clearTimeout(S._heatRz); window.onresize = () => { clearTimeout(S._heatRz); S._heatRz = setTimeout(() => { if ($('#heat')) desenhar(); }, 150); };
+}
+
 async function vComposicao(){
   S.compGran = S.compGran || 'mes'; S.compBase = S.compBase || 'patrimonio';
   const ancora = $('#main .card'); if (!ancora || $('#compCard')) return;
