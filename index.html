@@ -112,7 +112,7 @@ input[type=checkbox]{width:auto}
 @media (max-width:640px){ .ind{grid-template-columns:repeat(2,minmax(0,1fr))} .ind .n2{font-size:16px} }
 .cchart svg rect.seg{shape-rendering:crispEdges}
 .heat{position:relative;width:100%;height:380px;border-radius:10px;overflow:hidden;background:var(--line)}
-.heat .cel{position:absolute;box-sizing:border-box;border:2px solid var(--card);padding:8px 10px;overflow:hidden;color:#fff;cursor:default;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.2}
+.heat .cel{position:absolute;box-sizing:border-box;border:2px solid var(--card);padding:8px 10px;overflow:hidden;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35);cursor:default;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.2}
 .heat .cel .t{font-weight:750;letter-spacing:.01em}
 .heat .cel .p{font-variant-numeric:tabular-nums;font-weight:650}
 .heat .cel .s{font-variant-numeric:tabular-nums;opacity:.85;font-size:12px}
@@ -744,11 +744,11 @@ function treemap(itens, x, y, w, h){
 }
 // Vermelho (perda) → cinza (zero) → verde (ganho), com intensidade até o limite da escala
 function corCalor(r, lim){
-  const f = Math.max(-1, Math.min(1, (r || 0) / lim));
-  const neutro = [96, 104, 112], verde = [22, 140, 72], verm = [200, 46, 46];
-  const alvo = f >= 0 ? verde : verm, a = Math.pow(Math.abs(f), 0.6);
-  const c = neutro.map((n, i) => Math.round(n + (alvo[i] - n) * a));
-  return `rgb(${c.join(',')})`;
+  // Cores vivas em HSL: verde (ganho) ou vermelho (perda); saturação cresce com a intensidade
+  const f = Math.max(-1, Math.min(1, (r || 0) / lim)), a = Math.pow(Math.abs(f), 0.5);
+  if (a < 0.02) return 'hsl(215, 10%, 45%)';
+  const h = f >= 0 ? 142 : 356, sat = 45 + 50 * a, luz = 30 + 14 * a;   // pouco: tom escuro · muito: cor viva e clara
+  return `hsl(${h}, ${sat.toFixed(0)}%, ${luz.toFixed(0)}%)`;
 }
 function vMapaCalor(){
   const ancora = $('#main .card'); if (!ancora || $('#heatCard')) return;
@@ -772,7 +772,7 @@ function vMapaCalor(){
         <div class="t" style="font-size:${fs}px">${esc(p.ticker)}</div>
         ${cabe2 ? `<div class="p" style="font-size:${Math.max(11, fs*0.62)}px">${r==null?'—':(r>=0?'+':'')+pct(r,2)}</div>` : ''}
         ${cabe3 ? `<div class="s">${pct(part)} · ${brl(p.valor).replace(/,\d{2}$/,'')}</div>` : ''}</div>`; }).join('');
-    $('#heatleg').innerHTML = `<span>≤ −${pct(lim,0)}</span><span class="grad" style="background:linear-gradient(90deg, ${corCalor(-lim,lim)}, ${corCalor(0,lim)}, ${corCalor(lim,lim)})"></span><span>≥ +${pct(lim,0)}</span><span style="margin-left:6px">rentabilidade desde a compra</span>`;
+    $('#heatleg').innerHTML = `<span>≤ −${pct(lim,0)}</span><span class="grad" style="background:linear-gradient(90deg, ${[-1,-.6,-.3,-.1,0,.1,.3,.6,1].map(f => corCalor(f*lim, lim)).join(', ')})"></span><span>≥ +${pct(lim,0)}</span><span style="margin-left:6px">rentabilidade desde a compra</span>`;
   };
   desenhar();
   clearTimeout(S._heatRz); window.onresize = () => { clearTimeout(S._heatRz); S._heatRz = setTimeout(() => { if ($('#heat')) desenhar(); }, 150); };
